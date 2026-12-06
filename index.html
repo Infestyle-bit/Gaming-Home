@@ -111,7 +111,6 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--red);outline-offset
       <input id="q" type="search" placeholder="Cerca un gioco, una guida, un trailer…" autofocus aria-label="Cerca">
       <button class="go" type="submit">Cerca</button>
     </form>
-    <a class="feedly" href="https://feedly.com/i/my/me">Apri le mie notizie su Feedly</a>
   </div>
 
   <h2>Strumenti</h2>
@@ -259,6 +258,19 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--red);outline-offset
     <div class="row"><input class="in" id="nName" type="text" placeholder="Nome del feed" aria-label="Nome del feed"><input class="in" id="nUrl" type="text" placeholder="Indirizzo del feed RSS (https://…)" aria-label="Indirizzo del feed"><button class="btn" id="nAdd">Aggiungi feed</button></div>
   </section>
 
+  <h2>Dirette Twitch</h2>
+  <section class="w">
+    <div class="row" style="margin-top:0;align-items:center">
+      <select id="twSel" aria-label="Canale" style="border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:var(--inset)"></select>
+      <button class="btn" id="twDel">Rimuovi canale</button>
+      <label style="font-size:14px;color:var(--muted)"><input type="checkbox" id="twChat"> Mostra chat</label>
+    </div>
+    <div class="row"><input class="in" id="twNew" type="text" placeholder="Nome del canale o link (es. twitch.tv/nome)" aria-label="Canale Twitch"><button class="btn main" id="twAdd">Aggiungi</button></div>
+    <div class="grid" id="twGrid" style="margin-top:14px"></div>
+    <div id="twMsg" style="margin-top:10px;font-size:14px;color:var(--muted)"></div>
+    <div id="twBox" style="margin-top:12px"></div>
+  </section>
+
   <h2>I miei link</h2>
   <div class="grid" id="myGrid"></div>
   <div class="row" style="margin-top:12px">
@@ -299,7 +311,6 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--red);outline-offset
     <a class="card" href="https://isthereanydeal.com"><div class="badge">ID</div><div><b>IsThereAnyDeal</b><span>Confronto prezzi e avvisi</span></div></a>
     <a class="card" href="https://steamdb.info/sales/"><div class="badge">DB</div><div><b>SteamDB</b><span>Offerte su Steam</span></div></a>
     <a class="card" href="https://www.reddit.com/r/GameDeals"><div class="badge">GD</div><div><b>r/GameDeals</b><span>Offerte dalla community</span></div></a>
-    <a class="card" href="https://www.reddit.com/r/GameDeals/.rss"><div class="badge">RSS</div><div><b>Feed offerte</b><span>Da aggiungere a Feedly</span></div></a>
   </div>
 
   <h2>Community e video</h2>
@@ -850,6 +861,66 @@ document.getElementById("nDel").onclick=function(){
   var i=+nSel.value-FEEDS.length;if(i<0)return;custom.splice(i,1);save("feeds",JSON.stringify(custom));buildFeeds(0);save("newsSel","0");loadNews();
 };
 buildFeeds();loadFree();loadDeals();loadNews();
+
+var tw=[];try{tw=JSON.parse(load("twitch","[]"))}catch(e){}
+var twSel=document.getElementById("twSel"),twBox=document.getElementById("twBox"),twMsg=document.getElementById("twMsg"),twChat=document.getElementById("twChat");
+function twNorm(v){v=v.trim();var m=v.match(/twitch\.tv\/([A-Za-z0-9_]+)/i);if(m)v=m[1];v=v.replace(/^@/,"");return /^[A-Za-z0-9_]{3,25}$/.test(v)?v.toLowerCase():null}
+function renderTwGrid(){
+  var g=document.getElementById("twGrid");g.textContent="";
+  var ts=Math.floor(Date.now()/300000);
+  tw.forEach(function(c,i){
+    var b=document.createElement("button");b.className="card";b.style.cssText="display:block;text-align:left;cursor:pointer;font:inherit;padding:10px";
+    b.setAttribute("aria-label","Apri la diretta di "+c);
+    var im=document.createElement("img");im.alt="";im.loading="lazy";im.referrerPolicy="no-referrer";
+    im.style.cssText="width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:8px;background:var(--inset);display:block";
+    im.src="https://static-cdn.jtvnw.net/previews-ttv/live_user_"+encodeURIComponent(c)+"-440x248.jpg?t="+ts;
+    var n=document.createElement("b");n.textContent=c;n.style.cssText="display:block;margin-top:8px";
+    var sp=document.createElement("span");sp.textContent="Anteprima della diretta";
+    im.onerror=function(){
+      var ph=document.createElement("div");ph.textContent="Offline";
+      ph.style.cssText="width:100%;aspect-ratio:16/9;border-radius:8px;background:var(--inset);display:grid;place-items:center;color:var(--muted)";
+      im.replaceWith(ph);sp.textContent="Non in diretta";
+    };
+    b.onclick=function(){twSel.value=i;save("twSel",String(i));renderTw();twBox.scrollIntoView({behavior:"smooth",block:"nearest"})};
+    b.append(im,n,sp);g.appendChild(b);
+  });
+}
+function renderTw(){
+  renderTwGrid();
+  twSel.textContent="";tw.forEach(function(c,i){var o=document.createElement("option");o.value=i;o.textContent=c;twSel.appendChild(o)});
+  var v=+load("twSel","0");if(!(v>=0&&v<tw.length))v=0;twSel.value=v;twBox.textContent="";
+  if(!tw.length){twMsg.textContent="Aggiungi il nome di un canale per vederne la diretta.";return}
+  var host=location.hostname;
+  if(!host||window.claude){twMsg.textContent="Le dirette funzionano solo sulla versione su GitHub Pages.";return}
+  twMsg.textContent="";
+  var ch=tw[+twSel.value],wrap=document.createElement("div");
+  wrap.style.cssText="position:relative;padding-top:56.25%;max-width:760px;border-radius:10px;overflow:hidden;background:#000";
+  var f=document.createElement("iframe");
+  f.src="https://player.twitch.tv/?channel="+encodeURIComponent(ch)+"&parent="+encodeURIComponent(host)+"&autoplay=false";
+  f.setAttribute("allowfullscreen","");f.title="Diretta di "+ch;f.style.cssText="position:absolute;inset:0;width:100%;height:100%;border:0";
+  wrap.appendChild(f);twBox.appendChild(wrap);
+  if(twChat.checked){
+    var c=document.createElement("iframe");
+    c.src="https://www.twitch.tv/embed/"+encodeURIComponent(ch)+"/chat?parent="+encodeURIComponent(host)+"&darkpopout";
+    c.title="Chat di "+ch;c.style.cssText="display:block;width:100%;max-width:760px;height:400px;border:0;border-radius:10px;margin-top:10px";
+    twBox.appendChild(c);
+  }
+}
+function addTw(){
+  var inp=document.getElementById("twNew"),c=twNorm(inp.value);
+  if(!c){inp.value="";inp.placeholder="Nome non valido (3-25 lettere, numeri o _)";return}
+  if(tw.indexOf(c)<0)tw.push(c);
+  save("twitch",JSON.stringify(tw));save("twSel",String(tw.indexOf(c)));inp.value="";renderTw();
+}
+document.getElementById("twAdd").onclick=addTw;
+document.getElementById("twNew").onkeydown=function(e){if(e.key==="Enter")addTw()};
+document.getElementById("twDel").onclick=function(){
+  if(!tw.length)return;tw.splice(+twSel.value,1);save("twitch",JSON.stringify(tw));save("twSel","0");renderTw();
+};
+twSel.onchange=function(){save("twSel",twSel.value);renderTw()};
+twChat.onchange=renderTw;
+renderTw();
+setInterval(renderTwGrid,300000);
 
 var bgId=load("bgAsset","");
 function applyBg(){
