@@ -36,6 +36,11 @@ select option{background:var(--panel);color:var(--text)}
 canvas{width:100%;max-width:480px;aspect-ratio:480/280;border-radius:8px;border:1px solid var(--line);display:block;background:#0d0b12}
 .arc{display:flex;gap:20px;flex-wrap:wrap;align-items:flex-start}
 .arc .side{flex:1;min-width:200px}
+.box{max-height:380px;overflow:auto;margin-top:12px}
+.itm{display:flex;gap:12px;align-items:center;text-decoration:none;color:var(--text);padding:8px 0;border-bottom:1px solid var(--line)}
+.itm img{width:72px;height:44px;object-fit:cover;border-radius:6px;flex:none;background:var(--inset)}
+.itm b{display:block;font-size:14px}.itm small{color:var(--muted);font-size:12px}
+a.itm:hover b{color:var(--red)}
 .themes{position:fixed;top:calc(16px + env(safe-area-inset-top,0px));right:16px;display:flex;gap:8px;z-index:5}
 .themes button{width:22px;height:22px;border-radius:50%;border:2px solid var(--line);cursor:pointer}
 .themes button[aria-pressed=true]{border-color:#fff}
@@ -223,6 +228,36 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--red);outline-offset
       <div id="rMsg" style="margin-top:10px;font-size:14px;color:var(--muted)"></div>
     </section>
   </div>
+
+  <h2>Giochi gratis e offerte</h2>
+  <div class="widgets">
+    <section class="w">
+      <h3>Giochi gratis ora</h3>
+      <div class="row" style="margin-top:0"><select id="fgPlat" aria-label="Piattaforma" style="border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:var(--inset)"><option value="">Tutte</option><option value="steam">Steam</option><option value="epic">Epic</option><option value="gog">GOG</option></select><button class="btn" id="fgGo">Aggiorna</button></div>
+      <div class="box" id="fgList"></div>
+    </section>
+    <section class="w">
+      <h3>Offerte del giorno (PC)</h3>
+      <div class="row" style="margin-top:0;align-items:center">
+        <select id="dlStore" aria-label="Negozio" style="border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:var(--inset)"><option value="">Tutti i negozi</option></select>
+        <input class="in" id="dlMax" type="number" min="0" step="1" value="20" style="max-width:90px" aria-label="Prezzo massimo in dollari">
+        <button class="btn main" id="dlGo">Mostra</button>
+      </div>
+      <div class="row"><input class="in" id="dlQ" type="text" placeholder="Cerca il prezzo di un gioco" aria-label="Cerca gioco"><button class="btn" id="dlSearch">Cerca</button></div>
+      <div class="box" id="dlList"></div>
+      <p style="color:var(--muted);font-size:12px;margin-top:8px">Prezzi in dollari, forniti da CheapShark.</p>
+    </section>
+  </div>
+
+  <h2>Notizie in anteprima</h2>
+  <section class="w">
+    <div class="row" style="margin-top:0">
+      <select id="nSel" aria-label="Fonte" style="border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:var(--inset)"></select>
+      <button class="btn" id="nGo">Aggiorna</button><button class="btn" id="nDel" hidden>Rimuovi feed</button>
+    </div>
+    <div class="box" id="nList"></div>
+    <div class="row"><input class="in" id="nName" type="text" placeholder="Nome del feed" aria-label="Nome del feed"><input class="in" id="nUrl" type="text" placeholder="Indirizzo del feed RSS (https://…)" aria-label="Indirizzo del feed"><button class="btn" id="nAdd">Aggiungi feed</button></div>
+  </section>
 
   <h2>I miei link</h2>
   <div class="grid" id="myGrid"></div>
@@ -720,6 +755,101 @@ async function findRadio(){
 }
 document.getElementById("rFind").onclick=findRadio;
 document.getElementById("rQ").onkeydown=function(e){if(e.key==="Enter")findRadio()};
+
+function tfetch(url){var c=new AbortController(),t=setTimeout(function(){c.abort()},10000);return fetch(url,{signal:c.signal}).finally(function(){clearTimeout(t)})}
+async function getJSON(url){var r=await tfetch(url);if(!r.ok)throw new Error("http "+r.status);return r.json()}
+function okUrl(u){return typeof u==="string"&&/^https?:\/\//i.test(u)}
+function errTxt(t){return window.claude?"Disponibile solo sulla versione su GitHub Pages.":t}
+function mkItem(o){
+  var a=document.createElement(okUrl(o.url)?"a":"div");a.className="itm";
+  if(okUrl(o.url)){a.href=o.url;a.target="_blank";a.rel="noopener"}
+  if(okUrl(o.img)){var im=document.createElement("img");im.src=o.img;im.alt="";im.loading="lazy";im.referrerPolicy="no-referrer";a.appendChild(im)}
+  var d=document.createElement("div"),b=document.createElement("b"),sm=document.createElement("small");
+  b.textContent=o.title;sm.textContent=o.sub||"";d.append(b,sm);a.appendChild(d);return a;
+}
+function fillBox(box,items,empty){box.textContent="";if(!items.length){box.textContent=empty;return}items.forEach(function(i){box.appendChild(mkItem(i))})}
+
+async function loadFree(){
+  var box=document.getElementById("fgList");box.textContent="Caricamento…";
+  try{
+    var data=await getJSON("https://www.gamerpower.com/api/giveaways?type=game&sort-by=date");
+    if(!Array.isArray(data)){fillBox(box,[],"Nessun gioco gratuito al momento.");return}
+    var pl=document.getElementById("fgPlat").value;
+    var list=data.filter(function(g){return !pl||(g.platforms||"").toLowerCase().indexOf(pl)>=0}).slice(0,10);
+    fillBox(box,list.map(function(g){return{img:g.thumbnail,title:g.title,url:g.open_giveaway_url,
+      sub:(g.platforms||"")+(g.worth&&g.worth!=="N/A"?" · valore "+g.worth:"")+(g.end_date&&g.end_date!=="N/A"?" · fino al "+String(g.end_date).slice(0,10):"")}}),"Nessun gioco per questa piattaforma.");
+  }catch(e){box.textContent=errTxt("Non riesco a caricare i giochi gratis ora.")}
+}
+document.getElementById("fgGo").onclick=loadFree;
+document.getElementById("fgPlat").onchange=loadFree;
+
+var stores={};
+async function loadDeals(){
+  var box=document.getElementById("dlList"),sel=document.getElementById("dlStore");box.textContent="Caricamento…";
+  try{
+    if(!Object.keys(stores).length){
+      var st=await getJSON("https://www.cheapshark.com/api/1.0/stores");
+      st.filter(function(x){return +x.isActive}).forEach(function(x){stores[x.storeID]=x.storeName;var o=document.createElement("option");o.value=x.storeID;o.textContent=x.storeName;sel.appendChild(o)});
+    }
+    var max=parseFloat(document.getElementById("dlMax").value);if(isNaN(max))max=20;
+    var url="https://www.cheapshark.com/api/1.0/deals?pageSize=12&sortBy=Deal%20Rating&upperPrice="+encodeURIComponent(max);
+    if(sel.value)url+="&storeID="+encodeURIComponent(sel.value);
+    var d=await getJSON(url);
+    fillBox(box,d.map(function(x){return{img:x.thumb,title:x.title,url:"https://www.cheapshark.com/redirect?dealID="+encodeURIComponent(x.dealID),
+      sub:"$"+x.salePrice+" (-"+Math.round(x.savings)+"%) invece di $"+x.normalPrice+" · "+(stores[x.storeID]||"negozio")+(+x.steamRatingPercent?" · Steam "+x.steamRatingPercent+"%":"")}}),"Nessuna offerta con questi filtri.");
+  }catch(e){box.textContent=errTxt("Non riesco a caricare le offerte ora.")}
+}
+async function searchPrice(){
+  var q=document.getElementById("dlQ").value.trim(),box=document.getElementById("dlList");if(!q)return;
+  box.textContent="Cerco…";
+  try{
+    var d=await getJSON("https://www.cheapshark.com/api/1.0/games?limit=8&title="+encodeURIComponent(q));
+    fillBox(box,d.map(function(x){return{img:x.thumb,title:x.external,sub:"Da $"+x.cheapest,
+      url:x.cheapestDealID?"https://www.cheapshark.com/redirect?dealID="+encodeURIComponent(x.cheapestDealID):null}}),"Nessun gioco trovato.");
+  }catch(e){box.textContent=errTxt("Ricerca non disponibile ora.")}
+}
+document.getElementById("dlGo").onclick=loadDeals;
+document.getElementById("dlStore").onchange=loadDeals;
+document.getElementById("dlSearch").onclick=searchPrice;
+document.getElementById("dlQ").onkeydown=function(e){if(e.key==="Enter")searchPrice()};
+
+var FEEDS=[{name:"Multiplayer.it",url:"https://multiplayer.it/feed/rss/news/"},{name:"Everyeye.it",url:"https://www.everyeye.it/feed/feed_news_rss.asp"},{name:"IGN",url:"https://www.ign.com/rss/v2/articles/feed"},{name:"PC Gamer",url:"https://www.pcgamer.com/feeds.xml"},{name:"Rock Paper Shotgun",url:"https://www.rockpapershotgun.com/feed"},{name:"Kotaku",url:"https://kotaku.com/feed"},{name:"Eurogamer (inglese)",url:"https://www.eurogamer.net/feed"}];
+var custom=[];try{custom=JSON.parse(load("feeds","[]"))}catch(e){}
+var nSel=document.getElementById("nSel"),ncache={};
+function allFeeds(){return FEEDS.concat(custom)}
+function buildFeeds(keep){
+  nSel.textContent="";allFeeds().forEach(function(f,i){var o=document.createElement("option");o.value=i;o.textContent=f.name;nSel.appendChild(o)});
+  var v=keep!==undefined?keep:+load("newsSel","0");if(!(v>=0&&v<allFeeds().length))v=0;
+  nSel.value=v;document.getElementById("nDel").hidden=v<FEEDS.length;
+}
+async function loadNews(){
+  var f=allFeeds()[+nSel.value]||FEEDS[0],box=document.getElementById("nList");box.textContent="Caricamento…";
+  document.getElementById("nDel").hidden=+nSel.value<FEEDS.length;
+  try{
+    var d=ncache[f.url];
+    if(!d){d=await getJSON("https://api.rss2json.com/v1/api.json?rss_url="+encodeURIComponent(f.url)+"&count=10");ncache[f.url]=d}
+    if(d.status!=="ok")throw new Error("rss");
+    fillBox(box,(d.items||[]).map(function(i){
+      var t=(new DOMParser().parseFromString(i.description||"","text/html").body.textContent||"").trim();
+      var dt=i.pubDate?new Date(String(i.pubDate).replace(" ","T")+"Z"):null;
+      var ds=dt&&!isNaN(dt)?dt.toLocaleDateString("it-IT",{day:"numeric",month:"short"})+" · ":"";
+      return{img:i.thumbnail||(i.enclosure&&i.enclosure.link)||"",title:i.title,url:i.link,sub:ds+t.slice(0,110)+(t.length>110?"…":"")};
+    }),"Nessun articolo trovato.");
+  }catch(e){delete ncache[f.url];box.textContent=errTxt("Non riesco a caricare questo feed ora. Il servizio potrebbe essere occupato o il feed non disponibile.")}
+}
+nSel.onchange=function(){save("newsSel",nSel.value);loadNews()};
+document.getElementById("nGo").onclick=function(){delete ncache[(allFeeds()[+nSel.value]||{}).url];loadNews()};
+document.getElementById("nAdd").onclick=function(){
+  var n=document.getElementById("nName"),u=document.getElementById("nUrl"),url=u.value.trim();
+  if(!/^https:\/\//i.test(url)){u.value="";u.placeholder="L’indirizzo deve iniziare con https://";return}
+  custom.push({name:n.value.trim()||url.replace(/^https:\/\/(www\.)?/,"").split("/")[0],url:url});
+  save("feeds",JSON.stringify(custom));n.value="";u.value="";
+  buildFeeds(allFeeds().length-1);save("newsSel",nSel.value);loadNews();
+};
+document.getElementById("nDel").onclick=function(){
+  var i=+nSel.value-FEEDS.length;if(i<0)return;custom.splice(i,1);save("feeds",JSON.stringify(custom));buildFeeds(0);save("newsSel","0");loadNews();
+};
+buildFeeds();loadFree();loadDeals();loadNews();
 
 var bgId=load("bgAsset","");
 function applyBg(){
