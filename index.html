@@ -218,6 +218,8 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--red);outline-offset
       </div>
       <div class="row"><input class="in" id="rUrl" type="text" placeholder="Indirizzo dello streaming della stazione" aria-label="Indirizzo streaming"><button class="btn" id="rSave">Salva</button></div>
       <div class="row"><input class="in" id="rNewName" type="text" placeholder="Nuova radio: nome" aria-label="Nome nuova radio"><button class="btn" id="rAdd">Aggiungi</button><button class="btn" id="rDel">Rimuovi questa</button></div>
+      <div class="row"><input class="in" id="rQ" type="text" placeholder="Cerca una radio (es. Radio Deejay)" aria-label="Cerca radio"><button class="btn main" id="rFind">Cerca</button></div>
+      <ul class="lst" id="rRes"></ul>
       <div id="rMsg" style="margin-top:10px;font-size:14px;color:var(--muted)"></div>
     </section>
   </div>
@@ -675,6 +677,49 @@ document.getElementById("rDel").onclick=function(){
   radios.splice(+rSel.value,1);saveRadios();save("radioSel","0");stopRadio();renderRadio();
 };
 renderRadio();
+
+var RB=["https://de1.api.radio-browser.info","https://nl1.api.radio-browser.info","https://at1.api.radio-browser.info"];
+async function rbSearch(q){
+  var err;
+  for(var i=0;i<RB.length;i++){
+    try{
+      var r=await fetch(RB[i]+"/json/stations/search?name="+encodeURIComponent(q)+"&hidebroken=true&order=clickcount&reverse=true&limit=60");
+      if(!r.ok)throw new Error("http");
+      return await r.json();
+    }catch(e){err=e}
+  }
+  throw err;
+}
+function norm(t){return t.toLowerCase().replace(/[^a-z0-9]/g,"")}
+function playUrl(name,url){
+  stopRadio();audio.src=url;rMsg.textContent="Connessione…";
+  audio.play().then(function(){playing=true;rPlay.textContent="Ferma";rMsg.textContent="In ascolto: "+name})
+    .catch(function(){rMsg.textContent="Non riesco a riprodurre questa radio. Prova con un’altra."});
+}
+function saveStation(name,url){
+  var n=norm(name),i=radios.findIndex(function(r){var m=norm(r.name);return !r.url&&(n.indexOf(m)>=0||m.indexOf(n)>=0)});
+  if(i<0){radios.push({name:name,url:url});i=radios.length-1}else{radios[i].url=url}
+  saveRadios();save("radioSel",String(i));renderRadio();rMsg.textContent="Salvata tra le tue radio: "+radios[i].name;
+}
+async function findRadio(){
+  var q=document.getElementById("rQ").value.trim(),ul=document.getElementById("rRes");
+  if(!q)return;ul.textContent="";rMsg.textContent="Cerco…";
+  try{
+    var list=await rbSearch(q);
+    list=list.filter(function(x){return x.url_resolved&&/^https:\/\//i.test(x.url_resolved)&&!x.hls}).slice(0,10);
+    if(!list.length){rMsg.textContent="Nessuna radio con streaming sicuro trovata. Prova un altro nome.";return}
+    rMsg.textContent="";
+    list.forEach(function(x){
+      var li=document.createElement("li"),sp=document.createElement("span");
+      sp.textContent=x.name.trim()+(x.countrycode?" · "+x.countrycode:"")+(x.bitrate?" · "+x.bitrate+" kbps":"");
+      var a=document.createElement("button");a.className="btn";a.textContent="Ascolta";a.onclick=function(){playUrl(x.name.trim(),x.url_resolved)};
+      var b=document.createElement("button");b.className="btn";b.textContent="Salva";b.onclick=function(){saveStation(x.name.trim(),x.url_resolved)};
+      li.append(sp,a,b);ul.appendChild(li);
+    });
+  }catch(e){rMsg.textContent="Ricerca non disponibile da questa pagina. Funziona sulla versione su GitHub Pages."}
+}
+document.getElementById("rFind").onclick=findRadio;
+document.getElementById("rQ").onkeydown=function(e){if(e.key==="Enter")findRadio()};
 
 var bgId=load("bgAsset","");
 function applyBg(){
